@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DAY_MS, type DoseEntry, doseGroupFor, doseSlotsFor, entryGroupKey, nextSafeTime, parseMaxDailyMg, pruneOldEntries, summarizeLast24h } from './doseLog.ts';
+import { DAY_MS, type DoseEntry, doseGroupFor, doseSlotsFor, entryGroupKey, exceedsDailyMaxAlone, nextSafeTime, parseMaxDailyMg, pruneOldEntries, summarizeLast24h } from './doseLog.ts';
 import { LOCAL_MEDICATIONS_DB } from '../data/localMedicationsDb.ts';
 
 test('parseMaxDailyMg lit les doses maximales de la base locale', () => {
@@ -111,7 +111,7 @@ test('les associations sont saisies par substance, avec la dose maximale de chaq
   const slots = doseSlotsFor('Dafalgan codéiné 500 mg/30 mg', undefined, '6 comprimés par jour');
   assert.deepEqual(slots.map(s => [s.key, s.maxMg]), [['mol:paracétamol', 3000], ['mol:codéine', 240]]);
   assert.deepEqual(doseSlotsFor('IXPRIM', undefined, undefined).map(s => s.key), ['mol:tramadol', 'mol:paracétamol']);
-  assert.deepEqual(doseSlotsFor('Lamaline', undefined, undefined).map(s => s.maxMg), [3000, null, null]);
+  assert.deepEqual(doseSlotsFor('Lamaline', undefined, undefined).map(s => [s.key, s.maxMg]), [['mol:paracétamol', 3000]]);
   const single = doseSlotsFor('Doliprane (Paracétamol)', undefined, '3 000 mg (3 g) par jour');
   assert.deepEqual(single.map(s => [s.key, s.maxMg]), [['mol:paracétamol', 3000]]);
 });
@@ -137,4 +137,33 @@ test('la base locale ne remplace jamais une association par la marque simple', a
   assert.match(findLocalMedication('Doliprane 1000 mg comprimé')!.name, /Doliprane/);
   assert.match(findLocalMedication('doliprane 1000mg')!.name, /Doliprane/);
   assert.match(findLocalMedication('paracétamol')!.name, /Paracétamol|Doliprane/);
+});
+
+test('les médicaments du rhume comptent leur paracétamol ou leur ibuprofène', () => {
+  const keys = (name: string, ingredients?: string[]) => doseSlotsFor(name, undefined, undefined, ingredients).map(s => s.key);
+  assert.deepEqual(keys('Fervex adulte'), ['mol:paracétamol']);
+  assert.deepEqual(keys('Efferalgan Vitamine C 500 mg/200 mg'), ['mol:paracétamol']);
+  assert.deepEqual(keys('Doliprane vitamine C'), ['mol:paracétamol']);
+  assert.deepEqual(keys('Humex rhume'), ['mol:paracétamol', 'mol:pseudoéphédrine']);
+  assert.deepEqual(keys('Dolirhume'), ['mol:paracétamol', 'mol:pseudoéphédrine']);
+  assert.deepEqual(keys('Actifed Rhume jour et nuit'), ['mol:paracétamol', 'mol:pseudoéphédrine']);
+  assert.deepEqual(keys('Rhinadvil'), ['mol:ibuprofène', 'mol:pseudoéphédrine']);
+  assert.deepEqual(keys('Nurofen rhume'), ['mol:ibuprofène', 'mol:pseudoéphédrine']);
+});
+
+test('une association reconnue en ligne compte ses substances suivies', () => {
+  const keys = (name: string, ingredients?: string[]) => doseSlotsFor(name, '', undefined, ingredients).map(s => s.key);
+  assert.deepEqual(keys('Rhinureflex', ['Ibuprofen', 'pseudoéphédrine']), ['mol:ibuprofène', 'mol:pseudoéphédrine']);
+  assert.deepEqual(keys('Tylenol Cold', ['acetaminophen', 'phenylephrine', 'dextromethorphan']), ['mol:paracétamol']);
+  // Aucune substance suivie : le médicament reste compté sous son nom
+  assert.deepEqual(keys('Gaviscon', ['alginate de sodium', 'bicarbonate de sodium']), ['gaviscon']);
+  // Une seule substance listée : pas une association
+  assert.deepEqual(keys('Paralgin', ['paracetamol']), ['mol:paracétamol']);
+});
+
+test('une prise qui dépasse à elle seule le maximum demande confirmation', () => {
+  assert.equal(exceedsDailyMaxAlone(10000, 3000), true);
+  assert.equal(exceedsDailyMaxAlone(1000, 3000), false);
+  assert.equal(exceedsDailyMaxAlone(3000, 3000), false);
+  assert.equal(exceedsDailyMaxAlone(99999999, null), false);
 });

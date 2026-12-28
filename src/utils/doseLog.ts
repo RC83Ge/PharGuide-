@@ -81,9 +81,9 @@ export function doseGroupFor(name: string, activeIngredient?: string | null): Do
   return { key: normalizeName(name), molecule: null };
 }
 
-// Associations connues : chaque substance est saisie à part et compte dans le total de sa substance
-// (le paracétamol de l'Ixprim s'ajoute à celui du Doliprane). Liste fermée : une association absente
-// reste suivie sous son propre nom.
+// Associations connues et leurs substances. Seules les substances qui ont une dose maximale
+// de référence (REFERENCE_MAX_MG) sont demandées : la vitamine C ou un antihistaminique ne le sont pas.
+// Le paracétamol du Fervex s'ajoute ainsi à celui du Doliprane.
 const COMBINATIONS: Record<string, string[]> = {
   'dafalgan codeine': ['paracétamol', 'codéine'],
   'codoliprane': ['paracétamol', 'codéine'],
@@ -92,14 +92,26 @@ const COMBINATIONS: Record<string, string[]> = {
   'ixprim': ['tramadol', 'paracétamol'],
   'zaldiar': ['tramadol', 'paracétamol'],
   'lamaline': ['paracétamol', 'opium', 'caféine'],
-  'izalgi': ['paracétamol', 'opium']
+  'izalgi': ['paracétamol', 'opium'],
+  'fervex': ['paracétamol', 'phéniramine', 'acide ascorbique'],
+  'efferalgan vitamine c': ['paracétamol', 'acide ascorbique'],
+  'doliprane vitamine c': ['paracétamol', 'acide ascorbique'],
+  'humex rhume': ['paracétamol', 'pseudoéphédrine', 'chlorphénamine'],
+  'dolirhume': ['paracétamol', 'pseudoéphédrine'],
+  'actifed rhume': ['paracétamol', 'pseudoéphédrine'],
+  'actifed rhume jour et nuit': ['paracétamol', 'pseudoéphédrine', 'diphénhydramine'],
+  'rhinadvil': ['ibuprofène', 'pseudoéphédrine'],
+  'rhinadvil rhume': ['ibuprofène', 'pseudoéphédrine'],
+  'nurofen rhume': ['ibuprofène', 'pseudoéphédrine']
 };
 
 // Dose maximale de référence chez l'adulte, utilisée pour les substances d'une association
 export const REFERENCE_MAX_MG: Record<string, number> = {
   'paracétamol': 3000,
+  'ibuprofène': 1200,
   'tramadol': 400,
-  'codéine': 240
+  'codéine': 240,
+  'pseudoéphédrine': 240
 };
 
 export function combinationFor(name: string): string[] | null {
@@ -109,22 +121,41 @@ export function combinationFor(name: string): string[] | null {
 export interface DoseSlot extends DoseGroup {
   label: string;
   maxMg: number | null;
+  fromCombination: boolean; // La dose saisie est celle d'une substance de l'association, pas du médicament
 }
 
-// Ce qu'on saisit pour une prise : une dose pour un médicament simple, une par substance pour une association
-export function doseSlotsFor(name: string, activeIngredient: string | null | undefined, generalMax: string | null | undefined): DoseSlot[] {
-  const combination = combinationFor(name);
-  if (combination) {
-    return combination.map(molecule => ({
-      key: `mol:${molecule}`,
-      molecule,
-      label: molecule,
-      maxMg: REFERENCE_MAX_MG[molecule] ?? null
-    }));
+const toMolecule = (ingredient: string): string => {
+  const core = coreName(ingredient);
+  return MOLECULE_BY_NAME[core] ?? (Object.keys(REFERENCE_MAX_MG).find(m => coreName(m) === core) ?? ingredient.trim().toLowerCase());
+};
+
+const combinationSlots = (molecules: string[]): DoseSlot[] =>
+  [...new Set(molecules)]
+    .filter(molecule => REFERENCE_MAX_MG[molecule] !== undefined)
+    .map(molecule => ({ key: `mol:${molecule}`, molecule, label: molecule, maxMg: REFERENCE_MAX_MG[molecule], fromCombination: true }));
+
+// Ce qu'on saisit pour une prise : une dose pour un médicament simple, une par substance suivie pour une association.
+// activeIngredients (recherche en ligne) liste toutes les substances d'une association absente du tableau.
+export function doseSlotsFor(
+  name: string,
+  activeIngredient: string | null | undefined,
+  generalMax: string | null | undefined,
+  activeIngredients?: string[] | null
+): DoseSlot[] {
+  const known = combinationFor(name);
+  const fromSearch = (activeIngredients ?? []).filter(i => typeof i === 'string' && i.trim());
+  const molecules = known ?? (fromSearch.length > 1 ? fromSearch.map(toMolecule) : null);
+  if (molecules) {
+    const slots = combinationSlots(molecules);
+    if (slots.length > 0) return slots;
   }
-  const group = doseGroupFor(name, activeIngredient);
-  return [{ ...group, label: group.molecule ?? name, maxMg: parseMaxDailyMg(generalMax) }];
+  const group = doseGroupFor(name, activeIngredient || (fromSearch.length === 1 ? fromSearch[0] : undefined));
+  return [{ ...group, label: group.molecule ?? name, maxMg: parseMaxDailyMg(generalMax), fromCombination: false }];
 }
+
+// Une seule prise qui dépasse déjà le maximum sur 24 h est presque toujours une faute de frappe
+export const exceedsDailyMaxAlone = (doseMg: number, maxMg: number | null): boolean =>
+  maxMg !== null && doseMg > maxMg;
 
 // Les prises enregistrées avant le regroupement par substance gardent leur nom : on les rattache ici
 export const entryGroupKey = (entry: DoseEntry): string =>

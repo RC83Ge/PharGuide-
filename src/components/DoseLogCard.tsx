@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { AlertTriangle, ClipboardList, Clock, Plus, Trash2 } from 'lucide-react';
 import { MedicationInfo } from '../types';
 import { getDoseLogFromDB, saveDoseLogToDB } from '../services/indexedDbService';
-import { DoseEntry, DoseSummary, doseSlotsFor, entryGroupKey, formatMg, nextSafeTime, summarizeLast24h } from '../utils/doseLog';
+import { DoseEntry, DoseSummary, doseSlotsFor, entryGroupKey, exceedsDailyMaxAlone, formatMg, nextSafeTime, summarizeLast24h } from '../utils/doseLog';
 
 interface DoseLogCardProps {
   med: MedicationInfo;
@@ -45,14 +45,16 @@ const isValidDose = (mg: number) => Number.isFinite(mg) && mg > 0;
 
 export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' }) => {
   const slots = useMemo(
-    () => doseSlotsFor(med.name, med.activeIngredient, med.maxDailyDosage?.generalMax),
-    [med.name, med.activeIngredient, med.maxDailyDosage]
+    () => doseSlotsFor(med.name, med.activeIngredient, med.maxDailyDosage?.generalMax, med.activeIngredients),
+    [med.name, med.activeIngredient, med.maxDailyDosage, med.activeIngredients]
   );
-  const isCombination = slots.length > 1;
+  const isCombination = slots.some(s => s.fromCombination);
   const slotKeys = slots.map(s => s.key).join('|');
   const [log, setLog] = useState<DoseEntry[]>([]);
   const [doseInputs, setDoseInputs] = useState<Record<string, string>>({});
   const [now, setNow] = useState(Date.now());
+  // Doses en attente de confirmation (une prise qui dépasse à elle seule le maximum sur 24 h)
+  const [pendingConfirm, setPendingConfirm] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -104,6 +106,14 @@ export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' })
       toast.error(isCombination ? 'Indiquez la dose de chaque substance en mg.' : 'Indiquez la dose prise en mg.');
       return;
     }
+    const suspicious = toLog.filter(r => exceedsDailyMaxAlone(r.doseMg, r.slot.maxMg));
+    const confirmId = JSON.stringify(toLog.map(r => [r.slot.key, r.doseMg]));
+    if (suspicious.length > 0 && pendingConfirm !== confirmId) {
+      setPendingConfirm(confirmId);
+      return;
+    }
+    setPendingConfirm(null);
+
     const takenAt = Date.now();
     const added: DoseEntry[] = toLog.map(r => ({
       id: `${takenAt}-${Math.random().toString(36).slice(2, 8)}`,
@@ -151,7 +161,7 @@ export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' })
 
       {isCombination && (
         <p className="text-[11px] text-slate-500">
-          Association : indiquez la dose de chaque substance (voir la boîte). Chacune s'ajoute au total de cette substance, toutes marques confondues.
+          Association : indiquez la dose de chaque substance (voir la boîte). Chacune s'ajoute au total de cette substance, toutes marques confondues. Les autres substances (vitamine C, antihistaminique…) ne sont pas suivies.
         </p>
       )}
 
@@ -206,7 +216,10 @@ export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' })
                 min="0"
                 step="any"
                 value={doseInputs[slot.key] ?? ''}
-                onChange={(e) => setDoseInputs(prev => ({ ...prev, [slot.key]: e.target.value }))}
+                onChange={(e) => {
+                  setPendingConfirm(null);
+                  setDoseInputs(prev => ({ ...prev, [slot.key]: e.target.value }));
+                }}
                 placeholder={isCombination ? '' : 'Dose prise'}
                 aria-label={isCombination ? `Dose de ${slot.label} en mg` : 'Dose prise en mg'}
                 className={`w-full py-2 ${isCombination ? 'pl-28' : 'pl-3'} pr-10 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200`}
@@ -221,9 +234,18 @@ export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' })
           className="py-2 px-3 rounded-xl justify-center bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition-all"
         >
           <Plus className="w-3.5 h-3.5" />
-          Prise maintenant
+          {pendingConfirm ? 'Confirmer la prise' : 'Prise maintenant'}
         </button>
       </div>
+
+      {pendingConfirm && (
+        <p role="alert" className="flex items-start gap-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
+          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+          {rows.filter(r => exceedsDailyMaxAlone(r.doseMg, r.slot.maxMg)).map(r =>
+            `Une prise de ${formatMg(r.doseMg)}${isCombination || r.slot.molecule ? ` de ${r.slot.label}` : ''} dépasse à elle seule la dose maximale sur 24 h (${formatMg(r.slot.maxMg!)}).`
+          ).join(' ')} Vérifiez la dose saisie, puis touchez « Confirmer la prise » si elle est exacte.
+        </p>
+      )}
 
       {rows.filter(r => r.wouldExceed).map(({ slot, safeAt }) => (
         <p key={slot.key} className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
