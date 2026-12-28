@@ -35,6 +35,15 @@ const medicationSchema = {
       description: "true si le nom désigne avec certitude un médicament réel existant (nom commercial ou DCI, de n'importe quel pays, avec ou sans dosage, majuscules et accents ignorés). false seulement si le nom est inconnu, inventé, ou pourrait correspondre à plusieurs médicaments différents : ne devine jamais."
     },
     name: { type: Type.STRING, description: "Nom officiel ou commercial du médicament" },
+    activeIngredient: {
+      type: Type.STRING,
+      description: "DCI de l'unique substance active, en français (ex: 'paracétamol' pour Doliprane ou Tylenol). Chaîne vide si le médicament associe plusieurs substances ou en cas de doute."
+    },
+    activeIngredients: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: "DCI en français de TOUTES les substances actives du médicament (ex: Fervex -> ['paracétamol', 'phéniramine', 'acide ascorbique']). Liste vide en cas de doute."
+    },
     description: { type: Type.STRING, description: "Brève description pharmacologique" },
     indications: {
       type: Type.ARRAY,
@@ -186,7 +195,7 @@ RÈGLE DE SÉCURITÉ ABSOLUE : ne devine jamais.
       console.warn(`[PharmaGuide] Tentative simplifiée sur ${model}...`);
       const retry = await ai.models.generateContent({
         model,
-        contents: `${contents}\n\nFormat attendu JSON valide avec clés: recognized, name, description, indications, maxDailyDosage, contraindications, interactions, alternatives, warningLevel, usageTips.`,
+        contents: `${contents}\n\nFormat attendu JSON valide avec clés: recognized, name, activeIngredient, activeIngredients, description, indications, maxDailyDosage, contraindications, interactions, alternatives, warningLevel, usageTips.`,
         config: { responseMimeType: "application/json", systemInstruction: SYSTEM_INSTRUCTION }
       });
       if (!retry.text) throw err;

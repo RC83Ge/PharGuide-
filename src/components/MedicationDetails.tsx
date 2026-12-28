@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MedicationInfo } from '../types';
 import { AlertBadge } from './AlertBadge';
+import { DoseLogCard } from './DoseLogCard';
 import { Alternatives } from './Alternatives';
 import { MaxDosageCard } from './MaxDosageCard';
 import { SectionCard } from './SectionCard';
@@ -39,8 +40,8 @@ export const MedicationDetails: React.FC<MedicationDetailsProps> = ({
     <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 animate-fade-in-up">
       <div className="flex flex-col gap-3">
         <div className="flex justify-between items-start gap-2">
-          <div className="flex flex-col gap-1.5">
-            <h2 className="text-2xl font-bold text-slate-900 capitalize">{med.name}</h2>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <h2 className="text-2xl font-bold text-slate-900 capitalize break-words">{med.name}</h2>
             <div className="flex items-center gap-1.5 flex-wrap">
               <AlertBadge level={med.warningLevel} />
               {isInList && (
@@ -134,6 +135,7 @@ export const MedicationDetails: React.FC<MedicationDetailsProps> = ({
       {med.maxDailyDosage && (
         <MaxDosageCard dosageInfo={med.maxDailyDosage} className="animate-fade-in-up delay-150" />
       )}
+      <DoseLogCard med={med} className="animate-fade-in-up delay-150" />
       <SectionCard title="Contre-indications" items={med.contraindications} icon={Ban} variant="danger" className="animate-fade-in-up delay-200" />
       <SectionCard title="Interactions" items={med.interactions} icon={Activity} variant="warning" className="animate-fade-in-up delay-300" />
     </div>
