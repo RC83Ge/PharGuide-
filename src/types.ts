@@ -22,6 +22,7 @@ export interface MedicationInfo {
   warningLevel: 'low' | 'medium' | 'high'; // Niveau d'alerte général
   usageTips: string; // Conseils d'utilisation brefs
   activeIngredient?: string; // Substance active unique (DCI), absente pour une association
+  activeIngredients?: string[]; // Toutes les substances actives (DCI), utile pour une association
   isReserve?: boolean; // Médicament en réserve / si besoin (secours ou prise ponctuelle)
 }
 
