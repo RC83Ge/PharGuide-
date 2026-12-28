@@ -2,11 +2,88 @@
 
 export interface DoseEntry {
   id: string;
-  medKey: string; // Nom normalisé du médicament
+  medKey: string; // Clé de regroupement : "mol:<substance>" ou nom normalisé du médicament
   medName: string;
   doseMg: number;
   takenAt: number; // Horodatage en millisecondes
 }
+
+// Substance active unique par marque ou DCI. Une association (ex. "Dafalgan codéiné", "Ixprim")
+// n'est volontairement pas reconnue : elle reste suivie sous son propre nom.
+const MOLECULES: Record<string, string[]> = {
+  'paracétamol': ['paracetamol', 'acetaminophen', 'acetaminophene', 'doliprane', 'dafalgan', 'efferalgan', 'perfalgan', 'panadol', 'dolko', 'paralyoc'],
+  'ibuprofène': ['ibuprofene', 'ibuprofen', 'advil', 'nurofen', 'antarene', 'spedifen', 'brufen'],
+  'acide acétylsalicylique': ['acide acetylsalicylique', 'aspirine', 'aspirin', 'aspegic', 'kardegic', 'aspro'],
+  'tramadol': ['tramadol', 'topalgic', 'contramal', 'monotramal'],
+  'phloroglucinol': ['phloroglucinol', 'spasfon'],
+  'amoxicilline': ['amoxicilline', 'amoxicillin', 'clamoxyl'],
+  'salbutamol': ['salbutamol', 'ventoline'],
+  'ésoméprazole': ['esomeprazole', 'inexium'],
+  'oméprazole': ['omeprazole', 'mopral'],
+  'lopéramide': ['loperamide', 'imodium'],
+  'prednisolone': ['prednisolone', 'solupred'],
+  'desloratadine': ['desloratadine', 'aerius'],
+  'cétirizine': ['cetirizine', 'zyrtec', 'virlix'],
+  'alprazolam': ['alprazolam', 'xanax'],
+  'bromazépam': ['bromazepam', 'lexomil'],
+  'atorvastatine': ['atorvastatine', 'tahor'],
+  'lévothyroxine': ['levothyroxine', 'levothyrox', 'euthyrox'],
+  'metformine': ['metformine', 'metformin', 'glucophage'],
+  'apixaban': ['apixaban', 'eliquis'],
+  'rivaroxaban': ['rivaroxaban', 'xarelto'],
+  'bisoprolol': ['bisoprolol', 'cardensiel'],
+  'amlodipine': ['amlodipine', 'amlor'],
+  'trimébutine': ['trimebutine', 'debridat']
+};
+
+const MOLECULE_BY_NAME: Record<string, string> = Object.fromEntries(
+  Object.entries(MOLECULES).flatMap(([molecule, names]) => names.map(n => [n, molecule]))
+);
+
+// Mots qui décrivent le dosage ou la forme et ne changent pas la substance
+const FORM_WORDS = new Set([
+  'mg', 'g', 'µg', 'mcg', 'ml', 'ui', 'cp', 'cpr', 'comprime', 'comprimes', 'gelule', 'gelules', 'sachet', 'sachets',
+  'sirop', 'suppositoire', 'suppositoires', 'effervescent', 'effervescents', 'orodispersible', 'orodispersibles',
+  'pellicule', 'pellicules', 'secable', 'buvable', 'solution', 'injectable', 'poudre', 'suspension', 'lp', 'adulte',
+  'adultes', 'enfant', 'enfants', 'nourrisson', 'nourrissons', 'gouttes', 'capsule', 'capsules', 'microgranules',
+  'gastro', 'resistant', 'resistante', 'flash', 'tab', 'tablet', 'tablets', 'de', 'en', 'pour', 'a'
+]);
+
+const normalizeName = (name: string): string =>
+  name.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Retire dosage et forme : "Doliprane 1000 mg comprimé" -> "doliprane"
+const coreName = (name: string): string =>
+  normalizeName(name)
+    .split(/[^a-z0-9µ]+/)
+    .filter(t => t && !/^\d/.test(t) && !FORM_WORDS.has(t))
+    .join(' ');
+
+export interface DoseGroup {
+  key: string;
+  molecule: string | null; // Substance affichée quand les marques sont additionnées
+}
+
+// Clé de regroupement : toutes les marques d'une même substance active partagent le même total.
+// activeIngredient (fourni par la recherche en ligne) n'est utilisé que pour une substance unique.
+export function doseGroupFor(name: string, activeIngredient?: string | null): DoseGroup {
+  // "Doliprane (Paracétamol)" : le nom avant la parenthèse suffit
+  const known = MOLECULE_BY_NAME[coreName(name.split('(')[0])] ?? MOLECULE_BY_NAME[coreName(name)];
+  if (known) return { key: `mol:${known}`, molecule: known };
+
+  const ingredient = activeIngredient?.trim();
+  if (ingredient && !/[+,;/&]|\s(et|and|avec)\s/i.test(ingredient)) {
+    const core = coreName(ingredient);
+    const molecule = MOLECULE_BY_NAME[core] ?? (core ? ingredient.toLowerCase() : null);
+    if (molecule) return { key: `mol:${MOLECULE_BY_NAME[core] ?? core}`, molecule };
+  }
+
+  return { key: normalizeName(name), molecule: null };
+}
+
+// Les prises enregistrées avant le regroupement par substance gardent leur nom : on les rattache ici
+export const entryGroupKey = (entry: DoseEntry): string =>
+  entry.medKey.startsWith('mol:') ? entry.medKey : doseGroupFor(entry.medName).key;
 
 export type DoseLevel = 'ok' | 'near' | 'over' | 'unknown';
 
@@ -57,7 +134,7 @@ export function parseMaxDailyMg(text: string | undefined | null): number | null 
 
 export function summarizeLast24h(entries: DoseEntry[], medKey: string, maxMg: number | null, now = Date.now()): DoseSummary {
   const recent = entries
-    .filter(e => e.medKey === medKey && e.takenAt <= now && now - e.takenAt < DAY_MS)
+    .filter(e => entryGroupKey(e) === medKey && e.takenAt <= now && now - e.takenAt < DAY_MS)
     .sort((a, b) => b.takenAt - a.takenAt);
   const totalMg = recent.reduce((sum, e) => sum + e.doseMg, 0);
   const ratio = maxMg ? totalMg / maxMg : null;

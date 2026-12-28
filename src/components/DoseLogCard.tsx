@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertTriangle, ClipboardList, Clock, Plus, Trash2 } from 'lucide-react';
 import { MedicationInfo } from '../types';
-import { getDoseLogFromDB, normalizeMedKey, saveDoseLogToDB } from '../services/indexedDbService';
-import { DoseEntry, formatMg, nextSafeTime, parseMaxDailyMg, summarizeLast24h } from '../utils/doseLog';
+import { getDoseLogFromDB, saveDoseLogToDB } from '../services/indexedDbService';
+import { DoseEntry, doseGroupFor, entryGroupKey, formatMg, nextSafeTime, parseMaxDailyMg, summarizeLast24h } from '../utils/doseLog';
 
 interface DoseLogCardProps {
   med: MedicationInfo;
@@ -39,7 +39,7 @@ const LEVEL_STYLES = {
 };
 
 export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' }) => {
-  const medKey = normalizeMedKey(med.name);
+  const { key: medKey, molecule } = useMemo(() => doseGroupFor(med.name, med.activeIngredient), [med.name, med.activeIngredient]);
   const maxMg = useMemo(() => parseMaxDailyMg(med.maxDailyDosage?.generalMax), [med.maxDailyDosage]);
   const [log, setLog] = useState<DoseEntry[]>([]);
   const [doseInput, setDoseInput] = useState('');
@@ -50,7 +50,7 @@ export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' })
     getDoseLogFromDB().then(entries => {
       if (cancelled) return;
       setLog(entries);
-      const last = entries.filter(e => e.medKey === medKey).sort((a, b) => b.takenAt - a.takenAt)[0];
+      const last = entries.filter(e => entryGroupKey(e) === medKey).sort((a, b) => b.takenAt - a.takenAt)[0];
       setDoseInput(last ? String(last.doseMg) : '');
     });
     return () => { cancelled = true; };
@@ -66,7 +66,7 @@ export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' })
   const styles = LEVEL_STYLES[summary.level];
   const doseMg = Number(doseInput.replace(',', '.'));
   const isDoseValid = Number.isFinite(doseMg) && doseMg > 0;
-  const medEntries = log.filter(e => e.medKey === medKey);
+  const medEntries = log.filter(e => entryGroupKey(e) === medKey);
   const wouldExceed = isDoseValid && maxMg !== null && summary.totalMg + doseMg > maxMg;
   const safeAt = wouldExceed ? nextSafeTime(medEntries, doseMg, maxMg, now) : null;
 
@@ -118,10 +118,15 @@ export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' })
       <div className="space-y-1.5">
         <div className="flex items-baseline justify-between text-xs">
           <span className="text-slate-600">Total sur les dernières 24 h</span>
-          <span className={`font-bold ${styles.text}`}>
+          <span className={`font-bold whitespace-nowrap ${styles.text}`}>
             {formatMg(summary.totalMg)}{maxMg !== null && ` / ${formatMg(maxMg)}`}
           </span>
         </div>
+        {molecule && (
+          <p className="text-[11px] text-slate-500">
+            Toutes les marques de <strong className="font-semibold text-slate-700">{molecule}</strong> sont additionnées.
+          </p>
+        )}
         {maxMg !== null ? (
           <div className="h-2 rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-valuenow={Math.round((summary.ratio ?? 0) * 100)} aria-valuemin={0} aria-valuemax={100}>
             <div className={`h-full ${styles.bar} transition-all`} style={{ width: `${Math.min(100, (summary.ratio ?? 0) * 100)}%` }} />
@@ -175,7 +180,12 @@ export const DoseLogCard: React.FC<DoseLogCardProps> = ({ med, className = '' })
         <ul className="divide-y divide-slate-100 border-t border-slate-100">
           {summary.entries.map(entry => (
             <li key={entry.id} className="flex items-center justify-between py-1.5 text-xs">
-              <span className="text-slate-600">{formatTime(entry.takenAt)}</span>
+              <span className="text-slate-600">
+                {formatTime(entry.takenAt)}
+                {entry.medName.toLowerCase() !== med.name.toLowerCase() && (
+                  <span className="ml-1.5 text-slate-500 capitalize">· {entry.medName}</span>
+                )}
+              </span>
               <span className="flex items-center gap-2">
                 <span className="font-semibold text-slate-800">{formatMg(entry.doseMg)}</span>
                 <button

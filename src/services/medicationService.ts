@@ -62,6 +62,7 @@ async function callApi<T>(payload: Record<string, unknown>): Promise<T> {
 function sanitizeMedicationInfo(raw: any, fallbackName: string): MedicationInfo {
   return {
     name: raw?.name || fallbackName,
+    activeIngredient: typeof raw?.activeIngredient === "string" && raw.activeIngredient.trim() ? raw.activeIngredient.trim() : undefined,
     description: raw?.description || "Description médicale non disponible.",
     indications: Array.isArray(raw?.indications) ? raw.indications : [],
     maxDailyDosage: {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DAY_MS, type DoseEntry, nextSafeTime, parseMaxDailyMg, pruneOldEntries, summarizeLast24h } from './doseLog.ts';
+import { DAY_MS, type DoseEntry, doseGroupFor, entryGroupKey, nextSafeTime, parseMaxDailyMg, pruneOldEntries, summarizeLast24h } from './doseLog.ts';
 import { LOCAL_MEDICATIONS_DB } from '../data/localMedicationsDb.ts';
 
 test('parseMaxDailyMg lit les doses maximales de la base locale', () => {
@@ -35,13 +35,13 @@ test('parseMaxDailyMg ne plante sur aucune entrée de la base locale', () => {
 
 const NOW = 1_800_000_000_000;
 const HOUR = 60 * 60 * 1000;
-const entry = (doseMg: number, hoursAgo: number, medKey = 'doliprane'): DoseEntry => ({
+const entry = (doseMg: number, hoursAgo: number, medKey = 'mol:paracétamol'): DoseEntry => ({
   id: `${medKey}-${hoursAgo}`, medKey, medName: medKey, doseMg, takenAt: NOW - hoursAgo * HOUR
 });
 
 test('summarizeLast24h ne compte que ce médicament sur 24 h glissantes', () => {
-  const log = [entry(1000, 1), entry(1000, 7), entry(1000, 25), entry(400, 2, 'advil')];
-  const s = summarizeLast24h(log, 'doliprane', 3000, NOW);
+  const log = [entry(1000, 1), entry(1000, 7), entry(1000, 25), entry(400, 2, 'mol:ibuprofène')];
+  const s = summarizeLast24h(log, 'mol:paracétamol', 3000, NOW);
   assert.equal(s.totalMg, 2000);
   assert.equal(s.entries.length, 2);
   assert.equal(s.lastTakenAt, NOW - HOUR);
@@ -49,10 +49,10 @@ test('summarizeLast24h ne compte que ce médicament sur 24 h glissantes', () => 
 });
 
 test('summarizeLast24h signale une dose proche ou dépassée', () => {
-  assert.equal(summarizeLast24h([entry(1000, 1), entry(1500, 5)], 'doliprane', 3000, NOW).level, 'near');
-  assert.equal(summarizeLast24h([entry(1000, 1), entry(1000, 5), entry(1000, 9)], 'doliprane', 3000, NOW).level, 'near');
-  assert.equal(summarizeLast24h([entry(2000, 1), entry(1500, 5)], 'doliprane', 3000, NOW).level, 'over');
-  assert.equal(summarizeLast24h([entry(2000, 1)], 'doliprane', null, NOW).level, 'unknown');
+  assert.equal(summarizeLast24h([entry(1000, 1), entry(1500, 5)], 'mol:paracétamol', 3000, NOW).level, 'near');
+  assert.equal(summarizeLast24h([entry(1000, 1), entry(1000, 5), entry(1000, 9)], 'mol:paracétamol', 3000, NOW).level, 'near');
+  assert.equal(summarizeLast24h([entry(2000, 1), entry(1500, 5)], 'mol:paracétamol', 3000, NOW).level, 'over');
+  assert.equal(summarizeLast24h([entry(2000, 1)], 'mol:paracétamol', null, NOW).level, 'unknown');
 });
 
 test('nextSafeTime donne le moment où la prise suivante reste sous le maximum', () => {
@@ -65,4 +65,44 @@ test('nextSafeTime donne le moment où la prise suivante reste sous le maximum',
 test('pruneOldEntries oublie les prises de plus de 7 jours', () => {
   const kept = pruneOldEntries([entry(1000, 1), entry(1000, 24 * 8)], NOW);
   assert.equal(kept.length, 1);
+});
+
+test('doseGroupFor additionne les marques d\'une même substance', () => {
+  const key = doseGroupFor('Doliprane').key;
+  assert.equal(key, 'mol:paracétamol');
+  for (const name of ['Efferalgan', 'DAFALGAN 1 g comprimé', 'Doliprane 1000 mg', 'Paracétamol', 'Panadol']) {
+    assert.equal(doseGroupFor(name).key, key, name);
+  }
+  assert.equal(doseGroupFor('Doliprane').molecule, 'paracétamol');
+  assert.equal(doseGroupFor('Advil 400 mg').key, doseGroupFor('Nurofen').key);
+  assert.notEqual(doseGroupFor('Advil').key, key);
+});
+
+test('doseGroupFor laisse les associations et les inconnus à part', () => {
+  assert.equal(doseGroupFor('Dafalgan codéiné').key, 'dafalgan codeine');
+  assert.equal(doseGroupFor('Ixprim').key, 'ixprim');
+  assert.equal(doseGroupFor('Ixprim', 'tramadol + paracétamol').key, 'ixprim');
+  assert.equal(doseGroupFor('Inderal').molecule, null);
+});
+
+test('doseGroupFor utilise la substance donnée par la recherche en ligne', () => {
+  assert.equal(doseGroupFor('Tylenol Extra', 'acetaminophen').key, 'mol:paracétamol');
+  assert.equal(doseGroupFor('Inderal', 'propranolol').key, doseGroupFor('Avlocardyl', 'Propranolol').key);
+});
+
+test('les prises enregistrées sous un nom de marque comptent dans le total de la substance', () => {
+  const NOW2 = 1_800_000_000_000;
+  const old: DoseEntry = { id: 'a', medKey: 'efferalgan', medName: 'Efferalgan', doseMg: 1000, takenAt: NOW2 - 3600_000 };
+  const fresh: DoseEntry = { id: 'b', medKey: 'mol:paracétamol', medName: 'Doliprane', doseMg: 1000, takenAt: NOW2 - 60_000 };
+  assert.equal(entryGroupKey(old), 'mol:paracétamol');
+  const s = summarizeLast24h([old, fresh, { ...fresh, id: 'c', medKey: 'mol:ibuprofène', medName: 'Advil' }], 'mol:paracétamol', 3000, NOW2);
+  assert.equal(s.totalMg, 2000);
+});
+
+test('les fiches de la base locale de paracétamol et d\'ibuprofène partagent leur total', () => {
+  const keyOf = (id: string) => doseGroupFor(LOCAL_MEDICATIONS_DB[id].name).key;
+  for (const id of ['dafalgan', 'doliprane', 'paracetamol', 'efferalgan']) assert.equal(keyOf(id), 'mol:paracétamol', id);
+  for (const id of ['advil', 'nurofen', 'ibuprofene']) assert.equal(keyOf(id), 'mol:ibuprofène', id);
+  assert.equal(keyOf('aspirine'), keyOf('kardegic'));
+  assert.equal(doseGroupFor(LOCAL_MEDICATIONS_DB['augmentin'].name).molecule, null);
 });
