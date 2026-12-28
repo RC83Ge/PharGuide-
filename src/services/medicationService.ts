@@ -8,10 +8,17 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "
 const REQUEST_TIMEOUT_MS = 45_000;
 
 // Gestion du cache local ultra-rapide (0 ms)
-const CACHE_PREFIX = "pharmaguide_fast_cache_";
+// La version change quand les règles de recherche changent : les fiches enregistrées avant
+// (ex. réponses devinées avant la règle « médicament inconnu ») ne sont plus jamais réaffichées.
+const CACHE_VERSION = "v2";
+const CACHE_PREFIX = `pharmaguide_fast_cache_${CACHE_VERSION}_`;
 
 const cacheKey = (query: string, context: string) =>
   `${CACHE_PREFIX}${query.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")}_${(context || "").trim().toLowerCase()}`;
+
+// La fiche dépend aussi du profil santé (allergies, grossesse...) : il fait partie de la clé
+const idbCacheKey = (query: string, context: string) =>
+  `${CACHE_VERSION}|${query.trim()}|${(context || "").trim().toLowerCase()}`;
 
 const getCachedMedication = (query: string, context: string): MedicationInfo | null => {
   try {
@@ -95,7 +102,7 @@ export const fetchMedicationInfo = async (medicationName: string, userContext: s
 
   // 3. IndexedDB (accès persistant hors-ligne)
   try {
-    const idbMatch = await getCachedSearchFromDB(medicationName);
+    const idbMatch = await getCachedSearchFromDB(idbCacheKey(medicationName, userContext));
     if (idbMatch) {
       setCachedMedication(medicationName, userContext, idbMatch);
       return idbMatch;
@@ -110,7 +117,7 @@ export const fetchMedicationInfo = async (medicationName: string, userContext: s
   const result = sanitizeMedicationInfo(data, medicationName);
 
   setCachedMedication(medicationName, userContext, result);
-  saveCachedSearchToDB(medicationName, result).catch(() => {});
+  saveCachedSearchToDB(idbCacheKey(medicationName, userContext), result).catch(() => {});
   return result;
 };
 

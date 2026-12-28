@@ -886,16 +886,17 @@ export const LOCAL_MEDICATIONS_DB: Record<string, MedicationInfo> = {
   }
 };
 
-// Table de correspondance d'alias et noms génériques pour accès instantané (0 ms)
+// Table de correspondance d'alias et noms génériques pour accès instantané (0 ms).
+// Un alias ne pointe que vers une fiche de la MÊME substance et de la même forme : jamais vers un
+// médicament « voisin » (Zyrtec n'est pas Aerius, Xarelto n'est pas Eliquis). Un nom absent d'ici
+// passe par la recherche en ligne, qui répond « médicament inconnu » en cas de doute.
 export const MEDICATION_ALIASES: Record<string, string> = {
   // Paracétamol & marques
   "paracetamol": "doliprane",
   "paracétamol": "doliprane",
-  "doli": "doliprane",
   "doliprane": "doliprane",
   "dafalgan": "dafalgan",
   "efferalgan": "efferalgan",
-  "perfalgan": "doliprane",
 
   // Ibuprofène & marques
   "ibuprofene": "advil",
@@ -911,7 +912,6 @@ export const MEDICATION_ALIASES: Record<string, string> = {
 
   // Amoxicilline
   "amoxicilline": "amoxicilline",
-  "amox": "amoxicilline",
   "clamoxyl": "amoxicilline",
 
   // Augmentin
@@ -921,7 +921,6 @@ export const MEDICATION_ALIASES: Record<string, string> = {
   // Ventoline
   "ventoline": "ventoline",
   "salbutamol": "ventoline",
-  "bricanyl": "ventoline",
 
   // Aspirine & Kardégic
   "aspirine": "aspirine",
@@ -941,8 +940,6 @@ export const MEDICATION_ALIASES: Record<string, string> = {
   "mopral": "omeprazole",
   "omeprazole": "omeprazole",
   "oméprazole": "omeprazole",
-  "eupantol": "omeprazole",
-  "pantoprazole": "omeprazole",
 
   // Imodium / Transit
   "imodium": "imodium",
@@ -955,15 +952,10 @@ export const MEDICATION_ALIASES: Record<string, string> = {
 
   // Gaviscon
   "gaviscon": "gaviscon",
-  "alginate": "gaviscon",
 
   // Solupred / Corticoïdes
   "solupred": "solupred",
   "prednisolone": "solupred",
-  "cortisone": "solupred",
-  "cortancyl": "solupred",
-  "celestene": "solupred",
-  "célestène": "solupred",
 
   // Tramadol
   "tramadol": "tramadol",
@@ -973,9 +965,6 @@ export const MEDICATION_ALIASES: Record<string, string> = {
   // Allergies
   "aerius": "aerius",
   "desloratadine": "aerius",
-  "zyrtec": "aerius",
-  "cetirizine": "aerius",
-  "cétirizine": "aerius",
 
   // Anxiolytiques
   "xanax": "xanax",
@@ -987,14 +976,9 @@ export const MEDICATION_ALIASES: Record<string, string> = {
   // Statines / Cholestérol
   "tahor": "tahor",
   "atorvastatine": "tahor",
-  "crestor": "tahor",
-  "rosuvastatine": "tahor",
 
   // Transit / Laxatif & Spasmes
   "forlax": "forlax",
-  "macrogol": "forlax",
-  "transipeg": "forlax",
-  "movicol": "forlax",
   "debridat": "debridat",
   "débridat": "debridat",
   "trimebutine": "debridat",
@@ -1021,8 +1005,6 @@ export const MEDICATION_ALIASES: Record<string, string> = {
   // Anticoagulants
   "eliquis": "eliquis",
   "apixaban": "eliquis",
-  "xarelto": "eliquis",
-  "rivaroxaban": "eliquis"
 };
 
 /**
@@ -1061,4 +1043,13 @@ export function findLocalMedication(rawQuery: string): MedicationInfo | null {
   }
 
   return null;
+}
+
+/**
+ * Nom à rechercher quand on clique une alternative : « Dafalgan (Paracétamol) » -> « Dafalgan ».
+ * Le texte entre parenthèses (ou après) est une explication, pas une partie du nom.
+ */
+export function searchNameFromSuggestion(suggestion: string): string {
+  const name = suggestion.split('(')[0].trim();
+  return name || suggestion.trim();
 }

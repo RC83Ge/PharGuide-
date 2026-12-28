@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRightLeft, Search } from 'lucide-react';
+import { searchNameFromSuggestion } from '../data/localMedicationsDb';
 
 interface AlternativesProps {
   alternatives: string[];
@@ -24,7 +25,7 @@ export const Alternatives: React.FC<AlternativesProps> = ({ alternatives, onSele
         {alternatives.map((alt, index) => (
           <button
             key={index}
-            onClick={() => onSelect(alt)}
+            onClick={() => onSelect(searchNameFromSuggestion(alt))}
             className="flex items-center gap-2 px-3 py-2 bg-slate-700/50 border border-slate-600 rounded-lg text-sm font-medium text-blue-100 hover:bg-blue-600 hover:border-blue-500 hover:text-white transition-all cursor-pointer text-left active:scale-95 group"
             title={`Voir la fiche de ${alt}`}
           >
