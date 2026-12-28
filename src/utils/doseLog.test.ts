@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DAY_MS, type DoseEntry, doseGroupFor, entryGroupKey, nextSafeTime, parseMaxDailyMg, pruneOldEntries, summarizeLast24h } from './doseLog.ts';
+import { DAY_MS, type DoseEntry, doseGroupFor, doseSlotsFor, entryGroupKey, nextSafeTime, parseMaxDailyMg, pruneOldEntries, summarizeLast24h } from './doseLog.ts';
 import { LOCAL_MEDICATIONS_DB } from '../data/localMedicationsDb.ts';
 
 test('parseMaxDailyMg lit les doses maximales de la base locale', () => {
@@ -105,4 +105,36 @@ test('les fiches de la base locale de paracétamol et d\'ibuprofène partagent l
   for (const id of ['advil', 'nurofen', 'ibuprofene']) assert.equal(keyOf(id), 'mol:ibuprofène', id);
   assert.equal(keyOf('aspirine'), keyOf('kardegic'));
   assert.equal(doseGroupFor(LOCAL_MEDICATIONS_DB['augmentin'].name).molecule, null);
+});
+
+test('les associations sont saisies par substance, avec la dose maximale de chaque substance', () => {
+  const slots = doseSlotsFor('Dafalgan codéiné 500 mg/30 mg', undefined, '6 comprimés par jour');
+  assert.deepEqual(slots.map(s => [s.key, s.maxMg]), [['mol:paracétamol', 3000], ['mol:codéine', 240]]);
+  assert.deepEqual(doseSlotsFor('IXPRIM', undefined, undefined).map(s => s.key), ['mol:tramadol', 'mol:paracétamol']);
+  assert.deepEqual(doseSlotsFor('Lamaline', undefined, undefined).map(s => s.maxMg), [3000, null, null]);
+  const single = doseSlotsFor('Doliprane (Paracétamol)', undefined, '3 000 mg (3 g) par jour');
+  assert.deepEqual(single.map(s => [s.key, s.maxMg]), [['mol:paracétamol', 3000]]);
+});
+
+test('le paracétamol d\'une association s\'ajoute au total du Doliprane', () => {
+  const T = 1_800_000_000_000;
+  const log: DoseEntry[] = [
+    { id: '1', medKey: 'mol:paracétamol', medName: 'Doliprane', doseMg: 2000, takenAt: T - 5 * 3600_000 },
+    { id: '2', medKey: 'mol:paracétamol', medName: 'Ixprim', doseMg: 650, takenAt: T - 3600_000 },
+    { id: '3', medKey: 'mol:tramadol', medName: 'Ixprim', doseMg: 75, takenAt: T - 3600_000 }
+  ];
+  const s = summarizeLast24h(log, doseGroupFor('Doliprane').key, 3000, T);
+  assert.equal(s.totalMg, 2650);
+  assert.equal(s.level, 'near');
+  assert.equal(summarizeLast24h(log, 'mol:tramadol', 400, T).totalMg, 75);
+});
+
+test('la base locale ne remplace jamais une association par la marque simple', async () => {
+  const { findLocalMedication } = await import('../data/localMedicationsDb.ts');
+  assert.equal(findLocalMedication('Dafalgan codéiné'), null);
+  assert.equal(findLocalMedication('Ixprim'), null);
+  assert.equal(findLocalMedication('codoliprane'), null);
+  assert.match(findLocalMedication('Doliprane 1000 mg comprimé')!.name, /Doliprane/);
+  assert.match(findLocalMedication('doliprane 1000mg')!.name, /Doliprane/);
+  assert.match(findLocalMedication('paracétamol')!.name, /Paracétamol|Doliprane/);
 });

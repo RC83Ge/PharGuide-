@@ -1,4 +1,5 @@
 import type { MedicationInfo } from "../types";
+import { coreName } from "../utils/doseLog.ts";
 
 export const LOCAL_MEDICATIONS_DB: Record<string, MedicationInfo> = {
   "dafalgan": {
@@ -506,7 +507,7 @@ export const LOCAL_MEDICATIONS_DB: Record<string, MedicationInfo> = {
     usageTips: "Prendre impérativement le matin au cours du petit-déjeuner pour éviter les insomnies et l'irritation de l'estomac."
   },
   "tramadol": {
-    name: "Tramadol (Topalgic, Ixprim, Contramal)",
+    name: "Tramadol (Topalgic, Contramal)",
     description: "Antalgique opioïde de palier 2 agissant sur le système nerveux central pour soulager les douleurs modérées à intenses.",
     indications: ["Douleurs aiguës ou chroniques modérées à intenses ne répondant pas aux antalgiques de palier 1"],
     maxDailyDosage: {
@@ -967,7 +968,6 @@ export const MEDICATION_ALIASES: Record<string, string> = {
   // Tramadol
   "tramadol": "tramadol",
   "topalgic": "tramadol",
-  "ixprim": "tramadol",
   "contramal": "tramadol",
 
   // Allergies
@@ -1044,19 +1044,18 @@ export function findLocalMedication(rawQuery: string): MedicationInfo | null {
     return LOCAL_MEDICATIONS_DB[MEDICATION_ALIASES[clean]];
   }
 
-  // 2. Recherche par mot-clé (ex: "doliprane 1000mg" -> mot "doliprane")
-  const tokens = clean.split(/\s+/).filter(t => t.length >= 3);
-  for (const token of tokens) {
-    if (MEDICATION_ALIASES[token] && LOCAL_MEDICATIONS_DB[MEDICATION_ALIASES[token]]) {
-      return LOCAL_MEDICATIONS_DB[MEDICATION_ALIASES[token]];
-    }
+  // 2. Même recherche sans le dosage ni la forme (ex: "Doliprane 1000 mg comprimé" -> "doliprane").
+  // Le reste du nom doit correspondre en entier : « Dafalgan codéiné » ne doit jamais donner « Dafalgan ».
+  const core = coreName(rawQuery);
+  if (MEDICATION_ALIASES[core] && LOCAL_MEDICATIONS_DB[MEDICATION_ALIASES[core]]) {
+    return LOCAL_MEDICATIONS_DB[MEDICATION_ALIASES[core]];
   }
 
-  // 3. Clé exacte dans LOCAL_MEDICATIONS_DB (nom complet ou un mot de la recherche).
-  // Pas de correspondance partielle : « codoliprane » ne doit jamais donner « doliprane ».
+  // 3. Clé exacte dans LOCAL_MEDICATIONS_DB. Pas de correspondance partielle :
+  // « codoliprane » ne doit jamais donner « doliprane ».
   for (const [key, data] of Object.entries(LOCAL_MEDICATIONS_DB)) {
     const cleanKey = key.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    if (cleanKey === clean || tokens.includes(cleanKey)) {
+    if (cleanKey === clean || cleanKey === core) {
       return data;
     }
   }

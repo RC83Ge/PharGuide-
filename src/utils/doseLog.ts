@@ -53,7 +53,7 @@ const normalizeName = (name: string): string =>
   name.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 // Retire dosage et forme : "Doliprane 1000 mg comprimé" -> "doliprane"
-const coreName = (name: string): string =>
+export const coreName = (name: string): string =>
   normalizeName(name)
     .split(/[^a-z0-9µ]+/)
     .filter(t => t && !/^\d/.test(t) && !FORM_WORDS.has(t))
@@ -79,6 +79,51 @@ export function doseGroupFor(name: string, activeIngredient?: string | null): Do
   }
 
   return { key: normalizeName(name), molecule: null };
+}
+
+// Associations connues : chaque substance est saisie à part et compte dans le total de sa substance
+// (le paracétamol de l'Ixprim s'ajoute à celui du Doliprane). Liste fermée : une association absente
+// reste suivie sous son propre nom.
+const COMBINATIONS: Record<string, string[]> = {
+  'dafalgan codeine': ['paracétamol', 'codéine'],
+  'codoliprane': ['paracétamol', 'codéine'],
+  'klipal codeine': ['paracétamol', 'codéine'],
+  'prontalgine': ['paracétamol', 'codéine', 'caféine'],
+  'ixprim': ['tramadol', 'paracétamol'],
+  'zaldiar': ['tramadol', 'paracétamol'],
+  'lamaline': ['paracétamol', 'opium', 'caféine'],
+  'izalgi': ['paracétamol', 'opium']
+};
+
+// Dose maximale de référence chez l'adulte, utilisée pour les substances d'une association
+export const REFERENCE_MAX_MG: Record<string, number> = {
+  'paracétamol': 3000,
+  'tramadol': 400,
+  'codéine': 240
+};
+
+export function combinationFor(name: string): string[] | null {
+  return COMBINATIONS[coreName(name.split('(')[0])] ?? COMBINATIONS[coreName(name)] ?? null;
+}
+
+export interface DoseSlot extends DoseGroup {
+  label: string;
+  maxMg: number | null;
+}
+
+// Ce qu'on saisit pour une prise : une dose pour un médicament simple, une par substance pour une association
+export function doseSlotsFor(name: string, activeIngredient: string | null | undefined, generalMax: string | null | undefined): DoseSlot[] {
+  const combination = combinationFor(name);
+  if (combination) {
+    return combination.map(molecule => ({
+      key: `mol:${molecule}`,
+      molecule,
+      label: molecule,
+      maxMg: REFERENCE_MAX_MG[molecule] ?? null
+    }));
+  }
+  const group = doseGroupFor(name, activeIngredient);
+  return [{ ...group, label: group.molecule ?? name, maxMg: parseMaxDailyMg(generalMax) }];
 }
 
 // Les prises enregistrées avant le regroupement par substance gardent leur nom : on les rattache ici
